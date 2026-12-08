@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coupled Order Book Waves</title>
+<meta name="claude:search" content="An interactive simulator of Polymarket order books as coupled damped waves on the price axis. Each outcome's signed depth field scrolls as a live heatmap; clicking injects buy or sell flow and you watch the wave spread and the other outcomes reprice through arbitrage coupling. Includes sliders for wave speed, damping, coupling and noise, a forecast fan chart against observed price history, and a correlation check. Resembles a trading-desk depth heatmap or a physics PDE playground.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE work: a research instrument, dense and exact
+   IDEA a trading-desk depth heatmap crossed with a lab oscilloscope: each outcome is a channel
+   PICTURE live waterfall per outcome (time across, price up), bids blue / asks red, mid traced in ink, book profile beside it
+   COLOUR aluminium ground, white panels, black ink; blue/red diverging for bids/asks; orange pointer for shocks and the playhead
+   TYPE Geist 500 + Geist
+   LAYOUT laptop: title row, then channel grid with controls column at right; phone: title, channels, controls */
+:root{color-scheme:light dark;
+--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#ffffff,#1c1e21);--ink:light-dark(#111214,#eceef0);--ink2:light-dark(#585b61,#a0a4aa);
+--rule:light-dark(#d3d5d9,#33363b);--neutral:light-dark(#f3f4f5,#26282c);--bid:light-dark(#1b64be,#4a95ef);--ask:light-dark(#c62f30,#eb6263);--accent:#ff4f00;
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);
+--s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23);--s7:light-dark(#6a4ce2,#9887ef);--s8:light-dark(#ec4647,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(3vw,16px)}
+.wrap{max-width:1400px;margin:0 auto}
+h1{font-size:clamp(28px,3.4vw,40px);line-height:1.05;letter-spacing:-.02em;font-weight:600;margin:0}
+h2{font-size:22px;letter-spacing:-.01em;font-weight:600;margin:0 0 4px}
+p{margin:.3em 0 .8em;max-width:72ch}
+.top{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between;margin-bottom:16px}
+.sub{color:var(--ink2);margin:6px 0 0}
+.figs{display:flex;flex-wrap:wrap;gap:6px 24px;font-variant-numeric:tabular-nums}
+.figs div{white-space:nowrap}.figs b{display:block;font-size:22px;font-weight:500}.figs span{color:var(--ink2);font-size:13px}
+select,button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:6px;min-height:40px;padding:6px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--ink2)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.chans{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:10px}
+.chan{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:8px 10px 6px}
+.chan header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.chan header .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chan header .px{font-variant-numeric:tabular-nums;white-space:nowrap}.chan header .px small{color:var(--ink2);font-size:13px;margin-left:6px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:baseline}
+.cv{display:grid;grid-template-columns:minmax(0,1fr) 92px;height:170px;margin-top:4px;cursor:crosshair;touch-action:manipulation}
+.cv>div{position:relative;overflow:hidden}.cv canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{display:flex;justify-content:space-between;color:var(--ink2);font-size:13px;margin-top:6px}
+.side{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:14px;position:sticky;top:12px}
+.side h3{font-size:15px;font-weight:600;margin:12px 0 4px}.side h3:first-child{margin-top:0}
+.row{display:flex;gap:6px;flex-wrap:wrap}.row button{flex:1}
+.sl{display:grid;grid-template-columns:1fr auto;gap:0 8px;margin:6px 0;font-size:14px}
+.sl output{font-variant-numeric:tabular-nums;color:var(--ink2);white-space:nowrap}
+.sl input{grid-column:1/-1;width:100%;accent-color:var(--ink);height:28px;margin:0}
+.sl.off{opacity:.45}
+.hint{font-size:13px;color:var(--ink2);margin:6px 0 0}
+.grid2{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:14px 16px}
+.fig{position:relative;min-height:260px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Geist,system-ui,sans-serif;fill:var(--ink2);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink2);margin:6px 0}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:6px 8px;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;display:none;z-index:2;box-shadow:0 2px 8px #0002}
+.fans{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:10px}
+.fans .fig{min-height:170px}
+.fanbox{background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:8px 10px}
+.fanbox div{font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:4px;background:var(--rule);border-radius:2px;overflow:hidden;margin:8px 0;max-width:320px}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{padding:5px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--ink2)}
+.scroll{overflow-x:auto}
+.mats{display:flex;flex-wrap:wrap;gap:18px}
+.val{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}.mats{flex-wrap:nowrap;overflow-x:auto}.mat td{width:40px;text-align:center;border:2px solid var(--panel);font-size:13px}
+.mat th{font-size:13px;text-align:center}
+.eq{overflow-x:auto;padding:4px 0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:4px 28px}
+code,pre{font-family:ui-monospace,Consolas,monospace;font-size:13.5px}
+pre{background:var(--neutral);border-radius:6px;padding:10px 12px;overflow-x:auto;margin:6px 0}
+.stale{color:var(--accent)}
+@media(max-width:980px){.stage{grid-template-columns:minmax(0,1fr)}.side{position:static}.grid2,.val{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.chans{grid-template-columns:minmax(0,1fr)}.cv{height:150px}.figs b{font-size:18px}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<div class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Coupled order book waves</h1>
+      <p class="sub" id="evsub">Polymarket depth as coupled damped waves on the price axis</p>
+    </div>
+    <div class="figs" id="figs"></div>
+    <label><span class="hint" style="display:block">Market set</span><select id="evsel" aria-label="Market set"></select></label>
+  </div>
+
+  <div class="stage">
+    <div>
+      <div class="chans" id="chans"></div>
+      <div class="cap"><span id="capt"></span></div>
+    </div>
+    <aside class="side" aria-label="Controls">
+      <h3>Run</h3>
+      <div class="row"><button id="play" class="on">Pause</button><button id="reset">Reset</button></div>
+      <div class="row" style="margin-top:6px" role="group" aria-label="Heatmap shows"><button id="vbook" class="on">Book depth</button><button id="vwave">Waves only</button></div>
+      <div class="sl"><label for="speed">Speed</label><output id="speedo"></output><input id="speed" type="range" min="0.1" max="4" step="0.1" value="1"></div>
+      <h3>Click a channel to inject</h3>
+      <div class="row"><button id="buy" class="on">Buy flow</button><button id="sell">Sell flow</button></div>
+      <div class="sl"><label for="amp">Shock size</label><output id="ampo"></output><input id="amp" type="range" min="0.5" max="8" step="0.5" value="3"></div>
+      <div class="sl"><label for="zoom">Price window</label><output id="zoomo"></output><input id="zoom" type="range" min="0.02" max="0.5" step="0.01" value="0.08"></div>
+      <h3>Dynamics</h3>
+      <div id="sliders"></div>
+      <p class="hint">Turn coupling to 0 and shock one outcome to see the arbitrage channel switch off.</p>
+    </aside>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Mid prices move together through coupling</h2>
+      <p class="hint" id="midnote">Change in each outcome's emergent mid since reset, in cents.</p>
+      <div class="legend" id="midleg"></div>
+      <div class="fig" id="midfig"><svg id="midsvg" role="img" aria-label="Mid price changes over simulated time"></svg><div class="tip" id="midtip"></div></div>
+    </div>
+    <div class="card">
+      <h2>Coupling matrix</h2>
+      <p class="hint" id="knote"></p>
+      <div class="scroll"><table class="mat" id="kmat"></table></div>
+      <p class="hint">Row i, column j: how far outcome i's book is transported per unit of j's own (innovation) move.</p>
+    </div>
+  </div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <div class="card">
+    <div class="top" style="margin:0">
+      <div><h2>Forecast fan against observed history</h2>
+      <p class="hint" id="fannote">Last 48 hours of Polymarket prices (ink), then 8 simulated hours from the book snapshot: 50% and 90% bands with the median line. The forecast side is drawn at a larger time scale.</p></div>
+      <div><button id="runfan">Run forecast</button> <span class="hint" id="fanstat"></span></div>
+    </div>
+    <div class="bar"><i id="fanbar"></i></div>
+    <div class="fans" id="fans"></div>
+    <div class="grid2 val" style="margin-top:14px">
+      <div><h3 style="margin:0 0 6px;font-weight:600">Volatility check (1-hour changes, cents)</h3><div class="scroll"><table id="voltab"></table></div>
+      <p class="hint">Flow noise is calibrated so the coupled model's 1-hour mid volatility matches the observed one at the default parameters.</p></div>
+      <div><h3 style="margin:0 0 6px;font-weight:600">Correlation of 1-hour changes</h3><div class="mats" id="cormats"></div></div>
+    </div>
+  </div>
+</div></div>
+
+<div class="band" style="padding-top:0"><div class="wrap">
+  <div class="card">
+    <h2>The model</h2>
+    <p>For every outcome \(i\) the state is a signed depth density \(u_i(t,x)\) over price \(x\in[0,1]\): resting bids are positive, asks negative, log-compressed and smoothed from the live CLOB book. The mid price is not an input. It is the point where \(u_i\) crosses zero from bids to asks, so prices emerge from the book dynamics.</p>
+    <div class="eq">\[\partial_t u_i + V_i(t)\,g_i(x)\,\partial_x u_i = w_i,\qquad D_i = u_i - S_i\big(x-m_i(t)\big)\]
+    \[\partial_t w_i = c^2\,\partial_{xx} D_i \;-\; \gamma\, w_i \;-\; \omega^2 D_i \;+\; \sigma_i\,\eta_i(t)\,g_i(x) \;+\; \sigma_{bg}\,\xi_i(t,x)\]
+    \[V_i = \alpha \sum_{j\ne i} K_{ij}\, e_j \;+\; \lambda\,\frac{m_i}{\sum_k m_k}\Big(M_0-\sum_k m_k\Big),\qquad \tau\,\dot e_j = \big(\dot m_j - V_j\big) - e_j\]</div>
+    <div class="cols">
+      <p><b>Waves.</b> \(c^2\partial_{xx}\) spreads a liquidity disturbance across neighbouring price levels; \(\gamma\) damps it. Waves live on the deviation \(D_i\) from the equilibrium book, so a quiet book stays put.</p>
+      <p><b>Shape memory.</b> \(\omega^2\) heals the book toward its calibrated profile \(S_i\), re-centred on the current mid. Impact on price is permanent; the book's shape is not.</p>
+      <p><b>Order flow.</b> \(\eta\) is white noise with correlation \(I+\beta(C_{obs}-I)\), injected at the touch through the kernel \(g_i=e^{-(x-m_i)^2/2\ell^2}\). \(\sigma_i\) is calibrated per outcome to observed 1-hour volatility.</p>
+      <p><b>Coupling.</b> When outcome \(j\) moves on its own (\(\dot m_j-V_j\): innovations, not echoes, so there is no feedback loop), arbitrageurs transport outcome \(i\)'s book near its touch after a lag \(\tau\). For mutually exclusive outcomes \(K_{ij}=-m_i/\sum_{k\ne j}m_k\) redistributes probability pro rata, and \(\lambda\) holds \(\sum m\) at its starting value. For unrelated sets \(K\) is the ridge-regression beta of observed returns.</p>
+    </div>
+    <p class="hint">Units: time in hours, price in dollars per share. Explicit scheme, 401 price cells, 18-second steps, upwind transport, Neumann edges. Snapshot data from Polymarket's public Gamma and CLOB APIs; regenerate with live books:</p>
+    <pre id="cmd">python -m cobm --event ucl-fcb-mnc-2026-12-08 --event nba-2027-champion --open</pre>
+  </div>
+</div></div>
+
+<script id="simcore" type="text/plain">
+function makeRng(seed){let s=(seed>>>0)||1;const r=()=>{s=(s+0x6D2B79F5)|0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296};let sp=null;r.n=()=>{if(sp!==null){const v=sp;sp=null;return v}let a=0;while(a===0)a=r();const b=r(),m=Math.sqrt(-2*Math.log(a));sp=m*Math.sin(6.283185307*b);return m*Math.cos(6.283185307*b)};return r}
+function cholesky(C,M){for(let jit=1e-9;jit<10;jit*=10){const L=new Float64Array(M*M);let ok=true;
+ outer:for(let i=0;i<M;i++)for(let j=0;j<=i;j++){let s=C[i*M+j]+(i===j?jit:0);for(let k=0;k<j;k++)s-=L[i*M+k]*L[j*M+k];if(i===j){if(s<=0){ok=false;break outer}L[i*M+i]=Math.sqrt(s)}else L[i*M+j]=s/L[j*M+j]}
+ if(ok)return L}const L=new Float64Array(M*M);for(let i=0;i<M;i++)L[i*M+i]=1;return L}
+class Sim{
+ constructor(ev,P,seed){const M=this.M=ev.labels.length,N=this.N=ev.n_grid;this.dx=1/(N-1);this.ev=ev;this.P=P;
+  this.S=ev.S.map(a=>Float64Array.from(a));[this.y0,this.y1,this.ny]=ev.S_y;this.dy=(this.y1-this.y0)/(this.ny-1);
+  this.u=new Float64Array(M*N);ev.u0.forEach((r,i)=>this.u.set(r,i*N));this.w=new Float64Array(M*N);this.g=new Float64Array(M*N);
+  this.m=Float64Array.from(ev.m0);this.M0=this.m.reduce((a,b)=>a+b,0);this.e=new Float64Array(M);this.V=new Float64Array(M);
+  this.dev=new Float64Array(N);this.row=new Float64Array(N);this.KS=8;this.knot=new Float64Array(Math.floor((N-1)/8)+2);
+  this.t=0;this.rng=makeRng(seed);this.setCorr();}
+ setCorr(){const M=this.M,b=this.P.beta,C=new Float64Array(M*M);for(let i=0;i<M;i++)for(let j=0;j<M;j++)C[i*M+j]=i===j?1:b*this.ev.C_emp[i][j];this.L=cholesky(C,M)}
+ target(i,x){const f=Math.min(this.ny-1.0001,Math.max(0,(x-this.m[i]-this.y0)/this.dy)),j=f|0,r=f-j,S=this.S[i];return S[j]*(1-r)+S[j+1]*r}
+ K(){const M=this.M,K=new Float64Array(M*M),m=this.m;if(!this.ev.neg_risk){for(let i=0;i<M;i++)for(let j=0;j<M;j++)K[i*M+j]=this.ev.K_static[i][j];return K}
+  const tot=m.reduce((a,b)=>a+b,0);for(let i=0;i<M;i++)for(let j=0;j<M;j++)K[i*M+j]=i===j?0:-m[i]/Math.max(tot-m[j],1e-6);return K}
+ kick(i,price,amp){const N=this.N,l=this.P.ell;for(let k=0;k<N;k++){const z=(k*this.dx-price)/l;if(z*z<50)this.w[i*N+k]+=amp*Math.exp(-0.5*z*z)}}
+ findMid(i,prev){const N=this.N,dx=this.dx,u=this.u,o=i*N;let best=prev,bd=0.08;const k0=Math.max(0,Math.floor((prev-0.08)/dx)),k1=Math.min(N-2,Math.ceil((prev+0.08)/dx));
+  for(let k=k0;k<=k1;k++){const a=u[o+k],b=u[o+k+1];if(a>=0&&b<0){const x=(k+a/(a-b))*dx,d=Math.abs(x-prev);if(d<bd){bd=d;best=x}}}return best}
+ step(){const{M,N,dx,u,w,g,m,P,dev,row,knot,KS}=this,dt=P.dt,sq=Math.sqrt(dt),c2=P.c*P.c,i2=1/(dx*dx),rng=this.rng,ell=P.ell;
+  const z=new Float64Array(M);for(let i=0;i<M;i++)z[i]=rng.n();
+  for(let i=0;i<M;i++){const o=i*N,mi=m[i];let eta=0;for(let k=0;k<=i;k++)eta+=this.L[i*M+k]*z[k];
+   for(let k=0;k<N;k++)dev[k]=u[o+k]-this.target(i,k*dx);
+   for(let k=0;k<knot.length;k++)knot[k]=rng.n();
+   const sg=P.sigmaMul*this.ev.params.sigma[i]*eta*sq,sb=P.sigmaBg*sq;
+   for(let k=0;k<N;k++){const lap=(k===0?dev[1]-dev[0]:k===N-1?dev[N-2]-dev[N-1]:dev[k+1]-2*dev[k]+dev[k-1])*i2;
+    const zz=(k*dx-mi)/ell,gk=zz*zz<40?Math.exp(-0.5*zz*zz):0;g[o+k]=gk;const kf=k/KS,kj=kf|0,kr=kf-kj,xi=knot[kj]*(1-kr)+knot[Math.min(kj+1,knot.length-1)]*kr;
+    w[o+k]+=dt*(c2*lap-P.gamma*w[o+k]-P.omega*P.omega*dev[k])+sg*gk+sb*xi}}
+  const V=this.V;V.fill(0);
+  if(M>1){const K=this.K(),tot=m.reduce((a,b)=>a+b,0),vmax=0.5*dx/dt;
+   for(let i=0;i<M;i++){let v=0;for(let j=0;j<M;j++)v+=K[i*M+j]*this.e[j];v*=P.alpha;if(this.ev.neg_risk&&P.lam>0)v+=P.lam*(m[i]/tot)*(this.M0-tot);V[i]=Math.max(-vmax,Math.min(vmax,v))}}
+  for(let i=0;i<M;i++){const o=i*N,vi=V[i];row.set(u.subarray(o,o+N));
+   for(let k=0;k<N;k++){let gr=0;if(vi>0){if(k>0)gr=(row[k]-row[k-1])/dx}else if(k<N-1)gr=(row[k+1]-row[k])/dx;u[o+k]=row[k]+dt*w[o+k]-dt*vi*g[o+k]*gr}
+   const mn=this.findMid(i,m[i]),own=(mn-m[i])/dt-vi;this.e[i]+=(dt/P.tau)*(own-this.e[i]);m[i]=mn}
+  this.t+=dt}
+}
+function runPath(ev,P,seed,hours,every){const s=new Sim(ev,P,seed),n=Math.round(hours/P.dt),out=[Array.from(s.m)];for(let k=1;k<=n;k++){s.step();if(k%every===0)out.push(Array.from(s.m))}return out}
+</script>
+
+<script>
+{
+const DATA=/*__COBM_DATA__*/null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const core=$("simcore").textContent;
+const api=new Function(core+";return {Sim,runPath};")();
+const COLS=300,REC=4,HOURS_FAN=8,PATHS=20,FAN_EVERY=20;
+const SL=[
+ ["c","Wave speed c","price/h",0,0.3,0.005,v=>v.toFixed(3)],
+ ["gamma","Damping γ","1/h",0.5,30,0.5,v=>v.toFixed(1)],
+ ["omega","Shape memory ω","1/h",0,5,0.1,v=>v.toFixed(1)],
+ ["sigmaMul","Order-flow noise","× calibrated",0,3,0.05,v=>v.toFixed(2)],
+ ["alpha","Coupling α","",0,2,0.05,v=>v.toFixed(2)],
+ ["tauMin","Arbitrage lag τ","min",0.5,60,0.5,v=>v.toFixed(1)],
+ ["lam","Sum constraint λ","1/h",0,10,0.5,v=>v.toFixed(1)],
+ ["beta","Flow correlation β","",0,1,0.05,v=>v.toFixed(2)],
+];
+if(!DATA){$("chans").innerHTML='<p>No data embedded. Build this page with <code>python -m cobm</code>.</p>';throw 0}
+
+let view="book",dscale=0.1,dbuf,ev,P,sim,buf,mbuf,head,count,shockMarks,playing=true,buyMode=true,acc=0,fanStale=false,palette={},lut=null,zoom=0.08,win=[];
+const chans=[];
+
+function probe(v){const s=document.createElement("span");s.style.color=v;document.body.appendChild(s);const c=getComputedStyle(s).color;s.remove();const n=c.match(/[\d.]+/g).map(Number);return n.slice(0,3)}
+function readTheme(){palette={bid:probe("var(--bid)"),ask:probe("var(--ask)"),neu:probe("var(--neutral)"),ink:probe("var(--ink)"),ink2:probe("var(--ink2)"),rule:probe("var(--rule)"),acc:probe("var(--accent)"),panel:probe("var(--panel)")};
+ lut=new Uint8ClampedArray(256*3);for(let q=0;q<256;q++){const v=q/127.5-1,t=Math.pow(Math.min(1,Math.abs(v)),0.75),to=v>=0?palette.bid:palette.ask;for(let c=0;c<3;c++)lut[q*3+c]=palette.neu[c]+(to[c]-palette.neu[c])*t}}
+const rgb=a=>`rgb(${a[0]},${a[1]},${a[2]})`;
+const scol=i=>`var(--s${(i%8)+1})`;
+
+function defaults(){const p=ev.params;return{c:p.c[0],gamma:p.gamma[0],omega:p.omega[0],sigmaMul:1,sigmaBg:p.sigma_bg,ell:p.ell,alpha:p.alpha,tauMin:p.tau_arb*60,tau:p.tau_arb,lam:p.lam,beta:ev.noise_corr??0.3,dt:p.dt}}
+
+function buildSliders(){$("sliders").innerHTML=SL.map(([k,l,u,a,b,s])=>`<div class="sl" id="w_${k}"><label for="p_${k}">${l}</label><output id="o_${k}"></output><input id="p_${k}" type="range" min="${a}" max="${b}" step="${s}"></div>`).join("");
+ SL.forEach(([k,,u,,,,f])=>{const el=$("p_"+k);el.value=P[k];$("o_"+k).textContent=f(+el.value)+(u?" "+u:"");
+  el.addEventListener("input",()=>{P[k]=+el.value;if(k==="tauMin")P.tau=P.tauMin/60;$("o_"+k).textContent=f(P[k])+(u?" "+u:"");if(k==="beta")sim.setCorr();if(k==="alpha"||k==="lam")drawK();markStale()})});
+ $("w_lam").classList.toggle("off",!ev.neg_risk);$("p_lam").disabled=!ev.neg_risk}
+
+function markStale(){if(!fanStale){fanStale=true;$("fanstat").innerHTML='<span class="stale">Parameters changed; rerun to update</span>'}}
+
+function setWindows(){win=ev.m0.map(m=>{const h=Math.min(0.5,zoom),lo=Math.max(0,Math.min(1-2*h,m-h));return[lo,lo+2*h]})}
+
+function loadEvent(k){ev=DATA.events[k];P=defaults();buildSliders();
+ const M=ev.labels.length;$("evsub").textContent=`${ev.meta.title} · ${M} of ${ev.meta.n_outcomes_total} outcomes modelled · ${ev.neg_risk?"mutually exclusive (structural coupling)":"independent markets (empirical coupling)"}`;
+ $("chans").innerHTML=ev.labels.map((l,i)=>`<div class="chan"><header><span class="nm" title="${esc(ev.questions[i])}"><i class="sw" style="background:${scol(i)}"></i>${esc(l)}</span><span class="px" id="px${i}"></span></header><div class="cv" id="cv${i}"><div><canvas id="hm${i}"></canvas></div><div><canvas id="pf${i}"></canvas></div></div></div>`).join("");
+ $("chans").style.gridTemplateColumns=M<=3?"minmax(0,1fr)":"";chans.length=0;for(let i=0;i<M;i++){const off=document.createElement("canvas");chans.push({hm:$("hm"+i),pf:$("pf"+i),off});bindClick(i)}
+ $("midleg").innerHTML=ev.labels.map((l,i)=>`<span><i class="sw" style="background:${scol(i)}"></i>${esc(l)}</span>`).join("")+(ev.neg_risk?'<span>- - sum of mids</span>':"");
+ $("knote").textContent=ev.neg_risk?"Structural: probability moves pro rata between exclusive outcomes. Updates live with the mids.":"Empirical: ridge betas of observed 10-minute returns.";
+ reset();drawFig();runFan()}
+
+function reset(){sim=new api.Sim(ev,P,(Math.random()*1e9)|0);const M=ev.labels.length,N=ev.n_grid;buf=ev.labels.map(()=>new Float32Array(COLS*N));dbuf=ev.labels.map(()=>new Float32Array(COLS*N));mbuf=new Float32Array(COLS*M);head=0;count=0;shockMarks=[];setWindows();record();resizeAll();drawK()}
+
+function record(){const M=ev.labels.length,N=ev.n_grid;let mx=0;for(let i=0;i<M;i++){buf[i].set(sim.u.subarray(i*N,(i+1)*N),head*N);mbuf[head*M+i]=sim.m[i];
+  const[k0,k1]=rowsFor(i);for(let k=0;k<N;k++){const d=sim.u[i*N+k]-sim.target(i,k/(N-1));dbuf[i][head*N+k]=d;if(k>=k0&&k<=k1)mx=Math.max(mx,Math.abs(d))}}
+ dscale=Math.max(0.02,0.97*dscale+0.03*mx);
+ head=(head+1)%COLS;count=Math.min(count+1,COLS);for(const s of shockMarks)s.age++;shockMarks=shockMarks.filter(s=>s.age<COLS);
+ if(view==="waves"&&count%25===0)ev.labels.forEach((_,i)=>rebuildOff(i));else for(let i=0;i<M;i++)pushColumn(i)}
+
+function rowsFor(i){const N=ev.n_grid,[lo,hi]=win[i];return[Math.round(lo*(N-1)),Math.round(hi*(N-1))]}
+function colImage(ctx,i,colIdx,x){const N=ev.n_grid,[k0,k1]=rowsFor(i),R=k1-k0+1,img=ctx.createImageData(1,R),wv=view==="waves",b=wv?dbuf[i]:buf[i],sc=wv?1/dscale:1,o=colIdx*N;
+ for(let r=0;r<R;r++){const v=b[o+k1-r]*sc,q=Math.max(0,Math.min(255,Math.round((v+1)*127.5)))*3,p=r*4;img.data[p]=lut[q];img.data[p+1]=lut[q+1];img.data[p+2]=lut[q+2];img.data[p+3]=255}ctx.putImageData(img,x,0)}
+function rebuildOff(i){const c=chans[i],[k0,k1]=rowsFor(i);c.off.width=COLS;c.off.height=k1-k0+1;const ctx=c.off.getContext("2d");
+ ctx.fillStyle=rgb(palette.neu);ctx.fillRect(0,0,COLS,c.off.height);for(let n=0;n<count;n++){const col=(head-count+n+COLS)%COLS;colImage(ctx,i,col,COLS-count+n)}}
+function pushColumn(i){const c=chans[i];if(!c||!c.off.width)return;const ctx=c.off.getContext("2d");ctx.drawImage(c.off,-1,0);colImage(ctx,i,(head-1+COLS)%COLS,COLS-1)}
+
+function fit(cv){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1,W=Math.max(1,Math.round(r.width*d)),H=Math.max(1,Math.round(r.height*d));if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}return[W,H,d]}
+function resizeAll(){readTheme();ev.labels.forEach((_,i)=>rebuildOff(i));drawChannels(true)}
+
+function drawChannels(full){const M=ev.labels.length,N=ev.n_grid;
+ for(let i=0;i<M;i++){const c=chans[i],[lo,hi]=win[i],py=(p,H)=>(hi-p)/(hi-lo)*H;
+  if(full||true){const[W,H,d]=fit(c.hm),ctx=c.hm.getContext("2d");ctx.imageSmoothingEnabled=true;ctx.drawImage(c.off,0,0,W,H);
+   ctx.lineWidth=1.6*d;ctx.strokeStyle=rgb(palette.ink);ctx.beginPath();for(let n=0;n<count;n++){const col=(head-count+n+COLS)%COLS,x=(COLS-count+n+0.5)/COLS*W,y=py(mbuf[col*M+i],H);n?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.stroke();
+   ctx.fillStyle=rgb(palette.acc);for(const s of shockMarks)if(s.i===i){const x=(COLS-1-s.age+0.5)/COLS*W,y=py(s.p,H);ctx.beginPath();ctx.moveTo(x,y-6*d);ctx.lineTo(x+5*d,y);ctx.lineTo(x,y+6*d);ctx.lineTo(x-5*d,y);ctx.fill()}}
+  // profile + price ticks
+  const[W,H,d]=fit(c.pf),ctx=c.pf.getContext("2d");ctx.clearRect(0,0,W,H);const pw=W-40*d,cx=pw/2,um=1.15;
+  const sample=(p)=>{const f=p*(N-1),k=Math.min(N-2,Math.max(0,f|0)),r=f-k;return sim.u[i*N+k]*(1-r)+sim.u[i*N+k+1]*r};
+  for(const side of[1,-1]){ctx.fillStyle=rgb(side>0?palette.bid:palette.ask);ctx.beginPath();ctx.moveTo(cx,0);for(let y=0;y<=H;y+=d){const v=sample(hi-(y/H)*(hi-lo)),vv=side>0?Math.max(v,0):Math.min(v,0);ctx.lineTo(cx+vv/um*cx,y)}ctx.lineTo(cx,H);ctx.closePath();ctx.fill()}
+  ctx.setLineDash([3*d,3*d]);ctx.strokeStyle=rgb(palette.ink2);ctx.lineWidth=1*d;ctx.beginPath();for(let y=0;y<=H;y+=2*d){const v=sim.target(i,hi-(y/H)*(hi-lo));y?ctx.lineTo(cx+v/um*cx,y):ctx.moveTo(cx+v/um*cx,y)}ctx.stroke();ctx.setLineDash([]);
+  ctx.strokeStyle=rgb(palette.rule);ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.stroke();
+  const ym=py(sim.m[i],H);ctx.strokeStyle=rgb(palette.acc);ctx.lineWidth=2*d;ctx.beginPath();ctx.moveTo(0,ym);ctx.lineTo(pw,ym);ctx.stroke();
+  ctx.font=`${12*d}px Geist,system-ui,sans-serif`;ctx.fillStyle=rgb(palette.ink2);ctx.textBaseline="middle";const span=hi-lo,st=span>0.5?0.2:span>0.2?0.1:span>0.1?0.05:span>0.04?0.02:0.01;
+  for(let p=Math.ceil(lo/st)*st;p<=hi+1e-9;p+=st){const y=py(p,H);if(y<8*d||y>H-8*d)continue;ctx.fillText((p*100).toFixed(st<0.01?1:0)+"¢",pw+6*d,y);ctx.fillRect(pw,y,4*d,1*d)}
+  const dm=(sim.m[i]-ev.m0[i])*100;$("px"+i).innerHTML=`${(sim.m[i]*100).toFixed(1)}¢<small>${dm>=0?"+":"−"}${Math.abs(dm).toFixed(1)}</small>`}
+ const sum=sim.m.reduce((a,b)=>a+b,0);
+ $("figs").innerHTML=`<div><b>${sim.t.toFixed(2)} h</b><span>simulated</span></div>`+(ev.neg_risk?`<div><b>${(sum*100).toFixed(1)}¢</b><span>sum of mids (start ${(sim.M0*100).toFixed(1)}¢)</span></div>`:"")+`<div><b>${new Date(ev.meta.fetched_at*1000).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</b><span>book snapshot</span></div>`}
+
+function bindClick(i){const cv=$("cv"+i);cv.addEventListener("click",e=>{const r=cv.getBoundingClientRect(),[lo,hi]=win[i],p=hi-(e.clientY-r.top)/r.height*(hi-lo);
+ sim.kick(i,p,(buyMode?1:-1)*P_amp());shockMarks.push({i,p,age:0});drawChannels(true)})}
+const P_amp=()=>+$("amp").value;
+
+let midDrawN=0;
+function drawFig(){const s=$("midsvg"),W=s.clientWidth,H=s.clientHeight;if(!W||!ev)return;const M=ev.labels.length,ml=44,mr=12,mt=10,mb=26;
+ let lo=-0.5,hi=0.5;const vals=[];for(let n=0;n<count;n++){const col=(head-count+n+COLS)%COLS,row=[];let sm=0;for(let i=0;i<M;i++){const v=(mbuf[col*M+i]-ev.m0[i])*100;row.push(v);sm+=v;lo=Math.min(lo,v);hi=Math.max(hi,v)}if(ev.neg_risk){row.push(sm);lo=Math.min(lo,sm);hi=Math.max(hi,sm)}vals.push(row)}
+ const pad=(hi-lo)*0.08;lo-=pad;hi+=pad;const X=n=>ml+(COLS-count+n)/(COLS-1)*(W-ml-mr),Y=v=>mt+(hi-v)/(hi-lo)*(H-mt-mb);
+ const st=niceStep(hi-lo,W<520?3:5);let g="";for(let v=Math.ceil(lo/st)*st;v<=hi;v+=st){const y=Y(v);g+=`<line x1="${ml}" x2="${W-mr}" y1="${y}" y2="${y}" stroke="var(--rule)" stroke-width="${Math.abs(v)<1e-9?1.5:1}"/><text x="${ml-6}" y="${y+4}" text-anchor="end">${(+v.toFixed(2))}</text>`}
+ const hrs=COLS*REC*P.dt;for(let h=0;h<=hrs;h+=(W<520?3:1)){const x=ml+(1-h/hrs)*(W-ml-mr);g+=`<text x="${x}" y="${H-6}" text-anchor="middle">${h?"−"+h+"h":"now"}</text>`}
+ const series=ev.labels.map((_,i)=>i).concat(ev.neg_risk?[M]:[]);
+ const lines=series.map(i=>`<polyline fill="none" stroke="${i<M?scol(i):"var(--ink)"}" stroke-width="2" ${i===M?'stroke-dasharray="5 4"':""} points="${vals.map((r,n)=>X(n).toFixed(1)+","+Y(r[i]).toFixed(1)).join(" ")}"/>`).join("");
+ s.innerHTML=g+lines+`<line id="midx" y1="${mt}" y2="${H-mb}" stroke="var(--ink2)" visibility="hidden"/>`;
+ s._map={X,ml,mr,W,vals}}
+function niceStep(span,n){const r=span/n,p=Math.pow(10,Math.floor(Math.log10(r))),f=r/p;return(f<1.5?1:f<3?2:f<7?5:10)*p}
+$("midfig").addEventListener("pointermove",e=>{const s=$("midsvg"),mp=s._map;if(!mp||!count)return;const r=s.getBoundingClientRect(),x=e.clientX-r.left;
+ const n=Math.round((x-mp.ml)/(mp.W-mp.ml-mp.mr)*(COLS-1))-(COLS-count);if(n<0||n>=count){$("midtip").style.display="none";return}
+ const row=mp.vals[n],M=ev.labels.length,tip=$("midtip"),hrs=((count-1-n)*REC*P.dt).toFixed(2);
+ tip.innerHTML=`<div>${hrs} h ago</div>`+ev.labels.map((l,i)=>`<div><i class="sw" style="background:${scol(i)}"></i>${esc(l.slice(0,22))}: ${row[i]>=0?"+":""}${row[i].toFixed(2)}¢</div>`).join("")+(ev.neg_risk?`<div>Sum: ${row[M]>=0?"+":""}${row[M].toFixed(2)}¢</div>`:"");
+ tip.style.display="block";tip.style.left=Math.min(x+12,r.width-tip.offsetWidth-4)+"px";tip.style.top="8px";const l=$("midx");l.setAttribute("x1",mp.X(n));l.setAttribute("x2",mp.X(n));l.setAttribute("visibility","visible")});
+$("midfig").addEventListener("pointerleave",()=>{$("midtip").style.display="none";const l=$("midx");l&&l.setAttribute("visibility","hidden")});
+
+function cellBg(v){const t=Math.min(1,Math.abs(v)),to=v>=0?palette.bid:palette.ask,c=palette.neu.map((n,k)=>Math.round(n+(to[k]-n)*t*0.85));return rgb(c)}
+function cellInk(v){return Math.abs(v)>0.55?rgb(palette.panel):"var(--ink)"}
+function matHTML(A,labels,title){const M=labels.length,ab=labels.map((l,i)=>esc(l.slice(0,3)));return`<table class="mat"><caption class="hint" style="text-align:left">${title}</caption><tr><th></th>${ab.map(a=>`<th>${a}</th>`).join("")}</tr>`+
+ A.map((r,i)=>`<tr><th title="${esc(labels[i])}">${ab[i]}</th>${r.map((v,j)=>`<td style="background:${i===j?"var(--neutral)":cellBg(v)};color:${i===j?"var(--ink2)":cellInk(v)}">${i===j&&title==="K"?"":v.toFixed(2)}</td>`).join("")}</tr>`).join("")+"</table>"}
+function drawK(){const M=ev.labels.length,K=sim.K(),A=[];for(let i=0;i<M;i++){A.push([]);for(let j=0;j<M;j++)A[i].push(K[i*M+j]*P.alpha)}
+ $("kmat").outerHTML=matHTML(A,ev.labels,"K").replace("<table","<table id=\"kmat\"")}
+
+// ------------------------------------------------------------------ forecast ensemble
+let worker=null,fanRes=null;
+function runFan(){const M=ev.labels.length,evk=ev;fanStale=false;$("fanstat").textContent="Running "+PATHS+" paths…";$("fanbar").style.width="0%";$("runfan").disabled=true;
+ const Pc=Object.assign({},P),done=paths=>{if(evk!==ev)return;$("runfan").disabled=false;$("fanstat").textContent=`${PATHS} paths × ${HOURS_FAN} h`;$("fanbar").style.width="100%";fanRes=paths;drawFans()};
+ const prog=k=>$("fanbar").style.width=(100*k/PATHS)+"%";
+ try{if(worker)worker.terminate();const src=core+`;onmessage=e=>{const{ev,P,n,h,every}=e.data;const out=[];for(let k=0;k<n;k++){out.push(runPath(ev,P,1000+k*7919,h,every));postMessage({k:k+1})}postMessage({out})}`;
+  worker=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));
+  worker.onmessage=e=>{if(e.data.out)done(e.data.out);else prog(e.data.k)};worker.onerror=()=>{worker=null;fallback()};
+  worker.postMessage({ev:evk,P:Pc,n:PATHS,h:HOURS_FAN,every:FAN_EVERY})}catch(err){fallback()}
+ function fallback(){const out=[];let k=0;const go=()=>{if(evk!==ev)return;out.push(api.runPath(evk,Pc,1000+k*7919,HOURS_FAN,FAN_EVERY));k++;prog(k);k<PATHS?setTimeout(go,0):done(out)};go()}}
+$("runfan").addEventListener("click",runFan);
+
+function quant(a,q){const s=[...a].sort((x,y)=>x-y),f=(s.length-1)*q,i=Math.floor(f);return s[i]+(s[Math.min(i+1,s.length-1)]-s[i])*(f-i)}
+function drawFans(){if(!fanRes)return;const M=ev.labels.length,T=fanRes[0].length,dtr=FAN_EVERY*P.dt,lag=Math.round(1/dtr);
+ const t0=ev.meta.fetched_at,ht=ev.hist_t.map(t=>(t-t0)/3600);
+ $("fans").innerHTML=ev.labels.map((l,i)=>`<div class="fanbox"><div><i class="sw" style="background:${scol(i)}"></i>${esc(l)}</div><div class="fig"><svg id="fan${i}" role="img" aria-label="${esc(l)} history and forecast"></svg></div></div>`).join("");
+ for(let i=0;i<M;i++){const s=$("fan"+i),W=s.clientWidth,H=s.clientHeight,ml=40,mr=8,mt=8,mb=22;
+  const hist=[];ht.forEach((t,n)=>{if(t>=-48)hist.push([t,ev.hist_p[n][i]*100])});
+  const q=[0.05,0.25,0.5,0.75,0.95].map(qq=>Array.from({length:T},(_,k)=>quant(fanRes.map(p=>p[k][i]),qq)*100));
+  let lo=Math.min(...hist.map(h=>h[1]),...q[0]),hi=Math.max(...hist.map(h=>h[1]),...q[4]);const pad=Math.max(0.5,(hi-lo)*0.1);lo-=pad;hi+=pad;
+  const xs=ml+0.62*(W-ml-mr),X=t=>t<0?ml+(t+48)/48*(xs-ml):xs+t/HOURS_FAN*(W-mr-xs),Y=v=>mt+(hi-v)/(hi-lo)*(H-mt-mb),tt=k=>k*dtr;
+  const st=niceStep(hi-lo,3);let g="";for(let v=Math.ceil(lo/st)*st;v<=hi;v+=st)g+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${ml-5}" y="${Y(v)+4}" text-anchor="end">${+v.toFixed(1)}¢</text>`;
+  [-48,-24,0,HOURS_FAN].forEach(t=>g+=`<text x="${X(t)}" y="${H-5}" text-anchor="${t===-48?"start":t>0?"end":"middle"}">${t===0?"now":(t>0?"+":"")+t+"h"}</text>`);
+  g+=`<line x1="${X(0)}" x2="${X(0)}" y1="${mt}" y2="${H-mb}" stroke="var(--accent)" stroke-width="1.5"/>`;
+  const band=(a,b,o)=>`<polygon fill="${scol(i)}" fill-opacity="${o}" points="${a.map((v,k)=>X(tt(k))+","+Y(v)).join(" ")} ${b.map((v,k)=>X(tt(k))+","+Y(v)).reverse().join(" ")}"/>`;
+  g+=band(q[0],q[4],0.18)+band(q[1],q[3],0.35)+`<polyline fill="none" stroke="${scol(i)}" stroke-width="2" points="${q[2].map((v,k)=>X(tt(k))+","+Y(v)).join(" ")}"/>`;
+  g+=`<polyline fill="none" stroke="var(--ink)" stroke-width="1.6" points="${hist.map(h=>X(h[0]).toFixed(1)+","+Y(h[1]).toFixed(1)).join(" ")}"/>`;
+  s.innerHTML=g}
+ // validation
+ const ch=fanRes.map(p=>{const r=[];for(let k=lag;k<T;k+=lag)r.push(p[k].map((v,i)=>v-p[k-lag][i]));return r}).flat();
+ const sd=i=>Math.sqrt(ch.reduce((a,r)=>a+r[i]*r[i],0)/ch.length);
+ const corr=[];for(let i=0;i<M;i++){corr.push([]);for(let j=0;j<M;j++)corr[i].push(ch.reduce((a,r)=>a+r[i]*r[j],0)/ch.length/(sd(i)*sd(j)||1))}
+ $("voltab").innerHTML=`<tr><th>Outcome</th><th>Observed</th><th>Model</th><th>Model 8 h 90% range</th></tr>`+ev.labels.map((l,i)=>`<tr><td>${esc(l.slice(0,26))}</td><td>${(ev.emp_vol[i]*100).toFixed(2)}</td><td>${(sd(i)*100).toFixed(2)}</td><td>${((quant(fanRes.map(p=>p[T-1][i]),0.95)-quant(fanRes.map(p=>p[T-1][i]),0.05))*100).toFixed(1)}</td></tr>`).join("");
+ $("cormats").innerHTML=matHTML(ev.C_emp,ev.labels,"Observed")+matHTML(corr,ev.labels,"Model")}
+
+// ------------------------------------------------------------------ loop & controls
+function frame(){if(playing&&sim){acc+=(+$("speed").value)/60/P.dt;let n=Math.min(40,Math.floor(acc));acc-=n;let rec=false;
+  while(n-->0){sim.step();if(Math.round(sim.t/P.dt)%REC===0){record();rec=true}}
+  drawChannels(rec);if(rec&&(++midDrawN%3===0))drawFig()}
+ requestAnimationFrame(frame)}
+$("play").addEventListener("click",()=>{playing=!playing;$("play").textContent=playing?"Pause":"Play";$("play").classList.toggle("on",playing)});
+$("reset").addEventListener("click",()=>{reset();drawFig()});
+const setView=v=>{view=v;$("vbook").classList.toggle("on",v==="book");$("vwave").classList.toggle("on",v==="waves");capt();resizeAll()};
+$("vbook").addEventListener("click",()=>setView("book"));$("vwave").addEventListener("click",()=>setView("waves"));
+function capt(){$("capt").textContent=view==="book"?"Each channel: 6 simulated hours, time runs left to right. Blue = resting bids, red = resting asks, ink line = emergent mid, orange = current mid. Side strip: the book now, dashed = equilibrium shape.":"Waves only: deviation of the book from its equilibrium shape, u − S(x − m). Blue = excess depth, red = missing depth, colour scale auto-normalised. Click to launch a wave."}
+capt();
+$("buy").addEventListener("click",()=>{buyMode=true;$("buy").classList.add("on");$("sell").classList.remove("on")});
+$("sell").addEventListener("click",()=>{buyMode=false;$("sell").classList.add("on");$("buy").classList.remove("on")});
+const upd=(id,f)=>{const el=$(id),o=$(id+"o"),u=()=>o.textContent=f(+el.value);el.addEventListener("input",u);u()};
+upd("speed",v=>v.toFixed(1)+" h/s");upd("amp",v=>v.toFixed(1));upd("zoom",v=>"±"+(v*100).toFixed(0)+"¢");
+$("zoom").addEventListener("input",()=>{zoom=+$("zoom").value;setWindows();resizeAll()});
+$("evsel").innerHTML=DATA.events.map((e,k)=>`<option value="${k}">${esc(e.meta.title.slice(0,60))}</option>`).join("");
+$("evsel").addEventListener("change",e=>loadEvent(+e.target.value));
+const ro=new ResizeObserver(()=>{if(ev){drawChannels(true);drawFig();drawFans()}});ro.observe(document.body);
+const onTheme=()=>{if(ev){resizeAll();drawK();drawFans()}};new MutationObserver(onTheme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",onTheme);
+readTheme();loadEvent(0);requestAnimationFrame(frame);
+}
+</script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false}]})"></script>
+</body>
+</html>
